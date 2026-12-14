@@ -1,0 +1,379 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default-Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidSessionCode(code) {
+      return code is string && code.size() >= 4 && code.size() <= 16 && code.matches('^[A-Z0-9\\-]+$');
+    }
+
+    function isValidTeamCode(code) {
+      return code is string && code.size() >= 6 && code.size() <= 20 && code.matches('^[A-Z0-9\\-]+$');
+    }
+
+    function isValidSecretKey(key) {
+      return key is string && key.size() >= 20 && key.size() <= 64 && key.matches('^[a-zA-Z0-9]+$');
+    }
+
+    function isValidHex64(val) {
+      return val is string && val.size() == 64 && val.matches('^[0-9a-f]{64}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function getSession(sessionId) {
+      return get(/databases/$(database)/documents/sessions/$(sessionId));
+    }
+
+    function getSessionAfter(sessionId) {
+      return getAfter(/databases/$(database)/documents/sessions/$(sessionId));
+    }
+
+    function isAtomicAdminSessionBump(sessionId) {
+      return exists(/databases/$(database)/documents/sessions/$(sessionId)) &&
+        getSessionAfter(sessionId).data.adminSeq == getSession(sessionId).data.adminSeq + 1;
+    }
+
+    function isValidChainAdvance() {
+      return isValidHex64(incoming().chainTip) &&
+        incoming().chainStep == existing().chainStep + 1 &&
+        hashing.sha256(incoming().chainTip.toUtf8()).toHexString().lower() == existing().chainTip;
+    }
+
+    // --- Validation Blueprints ---
+    function isValidSession(data) {
+      return data.keys().hasAll([
+          'sessionCode', 'title', 'status', 'commonParagraph', 'commonTotalChars',
+          'startedAt', 'pausedAt', 'totalPausedMs', 'resetCount',
+          'adminSeq', 'adminKeyHash', 'adminProof', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'sessionCode', 'title', 'status', 'commonParagraph', 'commonTotalChars',
+          'startedAt', 'pausedAt', 'totalPausedMs', 'resetCount',
+          'adminSeq', 'adminKeyHash', 'adminProof', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidSessionCode(data.sessionCode) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.status in ['lobby', 'running', 'paused', 'completed'] &&
+        data.commonParagraph is string && data.commonParagraph.size() >= 100 && data.commonParagraph.size() <= 5000 &&
+        data.commonTotalChars is int && data.commonTotalChars == data.commonParagraph.size() &&
+        (data.startedAt == null || data.startedAt is timestamp) &&
+        (data.pausedAt == null || data.pausedAt is timestamp) &&
+        data.totalPausedMs is int && data.totalPausedMs >= 0 && data.totalPausedMs <= 86400000 &&
+        data.resetCount is int && data.resetCount >= 0 && data.resetCount <= 1000 &&
+        data.adminSeq is int && data.adminSeq >= 0 && data.adminSeq <= 100000 &&
+        isValidHex64(data.adminKeyHash) &&
+        data.adminProof is string && data.adminProof.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTeamState(data) {
+      return data.keys().hasAll([
+          'sessionId', 'teamNumber', 'teamName', 'paragraph', 'totalChars', 'typedText',
+          'committedLength', 'correctChars', 'progressPct', 'errorCount', 'status',
+          'claimedStationId', 'teamStartedAt', 'startPausedOffsetMs', 'completionTimeMs',
+          'chainTip', 'chainStep', 'teamResetCount', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'sessionId', 'teamNumber', 'teamName', 'paragraph', 'totalChars', 'typedText',
+          'committedLength', 'correctChars', 'progressPct', 'errorCount', 'status',
+          'claimedStationId', 'teamStartedAt', 'startPausedOffsetMs', 'completionTimeMs',
+          'chainTip', 'chainStep', 'teamResetCount', 'updatedAt'
+        ]) &&
+        isValidSessionCode(data.sessionId) &&
+        data.teamNumber is int && data.teamNumber >= 1 && data.teamNumber <= 6 &&
+        data.teamName is string && data.teamName.size() >= 1 && data.teamName.size() <= 50 &&
+        data.paragraph is string && data.paragraph.size() >= 100 && data.paragraph.size() <= 5000 &&
+        data.totalChars is int && data.totalChars == data.paragraph.size() &&
+        data.typedText is string && data.typedText.size() <= 6000 &&
+        data.committedLength is int && data.committedLength >= 0 && data.committedLength <= 6000 &&
+        data.correctChars is int && data.correctChars >= 0 && data.correctChars <= 6000 &&
+        (data.progressPct is int || data.progressPct is float) && data.progressPct >= 0 && data.progressPct <= 100 &&
+        data.errorCount is int && data.errorCount >= 0 && data.errorCount <= 6000 &&
+        data.status in ['waiting', 'typing', 'correcting', 'completed'] &&
+        (data.claimedStationId == null || isValidId(data.claimedStationId)) &&
+        (data.teamStartedAt == null || data.teamStartedAt is timestamp) &&
+        data.startPausedOffsetMs is int && data.startPausedOffsetMs >= 0 && data.startPausedOffsetMs <= 86400000 &&
+        (data.completionTimeMs == null || (data.completionTimeMs is int && data.completionTimeMs >= 1000 && data.completionTimeMs <= 86400000)) &&
+        isValidHex64(data.chainTip) &&
+        data.chainStep is int && data.chainStep >= 0 && data.chainStep <= 5000 &&
+        data.teamResetCount is int && data.teamResetCount >= 0 && data.teamResetCount <= 1000 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTeamCodeDoc(data) {
+      return data.keys().hasAll(['code', 'sessionId', 'teamNumber', 'teamDocKey', 'teamChainSeed', 'createdAt']) &&
+        data.keys().hasOnly(['code', 'sessionId', 'teamNumber', 'teamDocKey', 'teamChainSeed', 'createdAt']) &&
+        isValidTeamCode(data.code) &&
+        isValidSessionCode(data.sessionId) &&
+        data.teamNumber is int && data.teamNumber >= 1 && data.teamNumber <= 6 &&
+        isValidSecretKey(data.teamDocKey) &&
+        isValidSecretKey(data.teamChainSeed) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidAdminWorkspaceSession(data) {
+      return data.keys().hasAll(['adminIndexKey', 'sessionId', 'title', 'teamCodes', 'teamDocKeys', 'createdAt']) &&
+        data.keys().hasOnly(['adminIndexKey', 'sessionId', 'title', 'teamCodes', 'teamDocKeys', 'createdAt']) &&
+        isValidHex64(data.adminIndexKey) &&
+        isValidSessionCode(data.sessionId) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.teamCodes is list && data.teamCodes.size() == 6 && data.teamCodes[0] is string &&
+        data.teamDocKeys is list && data.teamDocKeys.size() == 6 && data.teamDocKeys[0] is string &&
+        data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    match /teamCodes/{code} {
+      allow get: if isValidTeamCode(code);
+      allow list: if false;
+      allow create: if isValidTeamCode(code) &&
+        isValidTeamCodeDoc(incoming()) &&
+        incoming().code == code &&
+        incoming().createdAt == request.time &&
+        isAtomicAdminSessionBump(incoming().sessionId);
+      allow update: if false;
+      allow delete: if isValidTeamCode(code) &&
+        isAtomicAdminSessionBump(existing().sessionId);
+    }
+
+    match /adminWorkspaces/{adminIndexKey}/sessions/{sessionId} {
+      allow get: if isValidHex64(adminIndexKey) && isValidSessionCode(sessionId);
+      allow list: if isValidHex64(adminIndexKey) && resource.data.adminIndexKey == adminIndexKey;
+      allow create: if isValidHex64(adminIndexKey) &&
+        isValidSessionCode(sessionId) &&
+        isValidAdminWorkspaceSession(incoming()) &&
+        incoming().adminIndexKey == adminIndexKey &&
+        incoming().sessionId == sessionId &&
+        incoming().createdAt == request.time &&
+        isAtomicAdminSessionBump(sessionId);
+      allow update: if isValidHex64(adminIndexKey) &&
+        isValidSessionCode(sessionId) &&
+        isValidAdminWorkspaceSession(incoming()) &&
+        incoming().adminIndexKey == existing().adminIndexKey &&
+        incoming().sessionId == existing().sessionId &&
+        incoming().createdAt == existing().createdAt &&
+        isAtomicAdminSessionBump(sessionId);
+      allow delete: if false;
+    }
+
+    match /sessions/{sessionId} {
+      allow get: if isValidSessionCode(sessionId);
+      allow list: if false;
+
+      allow create: if isValidSessionCode(sessionId) &&
+        isValidSession(incoming()) &&
+        incoming().sessionCode == sessionId &&
+        incoming().status == 'lobby' &&
+        incoming().startedAt == null &&
+        incoming().pausedAt == null &&
+        incoming().totalPausedMs == 0 &&
+        incoming().resetCount == 0 &&
+        incoming().adminSeq == 0 &&
+        incoming().adminProof == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidSessionCode(sessionId) &&
+        isValidSession(incoming()) &&
+        incoming().sessionCode == existing().sessionCode &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().adminSeq == existing().adminSeq + 1 &&
+        hashing.sha256(incoming().adminProof.toUtf8()).toHexString().lower() == existing().adminKeyHash && (
+          // Action: Setup commit, team rename, station release, or code regeneration
+          (incoming().status == existing().status &&
+            incoming().title == existing().title &&
+            incoming().commonParagraph == existing().commonParagraph &&
+            incoming().commonTotalChars == existing().commonTotalChars &&
+            incoming().startedAt == existing().startedAt &&
+            incoming().pausedAt == existing().pausedAt &&
+            incoming().totalPausedMs == existing().totalPausedMs &&
+            incoming().resetCount == existing().resetCount &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['adminSeq', 'adminKeyHash', 'adminProof', 'updatedAt'])) ||
+          // Action: Update competition settings (title)
+          (incoming().status == existing().status &&
+            incoming().commonParagraph == existing().commonParagraph &&
+            incoming().commonTotalChars == existing().commonTotalChars &&
+            incoming().startedAt == existing().startedAt &&
+            incoming().pausedAt == existing().pausedAt &&
+            incoming().totalPausedMs == existing().totalPausedMs &&
+            incoming().resetCount == existing().resetCount &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'adminSeq', 'adminKeyHash', 'adminProof', 'updatedAt'])) ||
+          // Action: Update common paragraph (allowed only in lobby before teams start)
+          (existing().status == 'lobby' &&
+            incoming().status == 'lobby' &&
+            incoming().title == existing().title &&
+            incoming().startedAt == existing().startedAt &&
+            incoming().pausedAt == existing().pausedAt &&
+            incoming().totalPausedMs == existing().totalPausedMs &&
+            incoming().resetCount == existing().resetCount &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['commonParagraph', 'commonTotalChars', 'adminSeq', 'adminKeyHash', 'adminProof', 'updatedAt'])) ||
+          // Action: Start competition
+          (existing().status == 'lobby' && incoming().status == 'running' && incoming().startedAt == request.time && incoming().pausedAt == null &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'startedAt', 'pausedAt', 'adminSeq', 'adminKeyHash', 'adminProof', 'updatedAt'])) ||
+          // Action: Pause competition
+          (existing().status in ['lobby', 'running'] && incoming().status == 'paused' && incoming().pausedAt == request.time && incoming().startedAt == existing().startedAt &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'pausedAt', 'adminSeq', 'adminKeyHash', 'adminProof', 'updatedAt'])) ||
+          // Action: Resume competition
+          (existing().status == 'paused' && incoming().status == 'running' && incoming().pausedAt == null && incoming().startedAt == existing().startedAt && incoming().totalPausedMs >= existing().totalPausedMs &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'pausedAt', 'totalPausedMs', 'adminSeq', 'adminKeyHash', 'adminProof', 'updatedAt'])) ||
+          // Action: Complete competition
+          (existing().status in ['lobby', 'running', 'paused'] && incoming().status == 'completed' && incoming().startedAt == existing().startedAt &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminSeq', 'adminKeyHash', 'adminProof', 'updatedAt'])) ||
+          // Action: Reset individual team (re-opens completed session if needed)
+          (incoming().status in ['lobby', 'running', 'paused'] &&
+            incoming().title == existing().title &&
+            incoming().commonParagraph == existing().commonParagraph &&
+            incoming().commonTotalChars == existing().commonTotalChars &&
+            incoming().startedAt == existing().startedAt &&
+            incoming().pausedAt == existing().pausedAt &&
+            incoming().totalPausedMs == existing().totalPausedMs &&
+            incoming().resetCount == existing().resetCount &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminSeq', 'adminKeyHash', 'adminProof', 'updatedAt'])) ||
+          // Action: Reset entire competition
+          (incoming().status == 'lobby' && incoming().startedAt == null && incoming().pausedAt == null && incoming().totalPausedMs == 0 && incoming().resetCount == existing().resetCount + 1 &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'startedAt', 'pausedAt', 'totalPausedMs', 'resetCount', 'adminSeq', 'adminKeyHash', 'adminProof', 'updatedAt']))
+        );
+
+      allow delete: if false;
+
+      match /clock/{stationId} {
+        allow get: if isValidSessionCode(sessionId) && isValidId(stationId) && exists(/databases/$(database)/documents/sessions/$(sessionId));
+        allow list: if false;
+        allow create, update: if isValidSessionCode(sessionId) &&
+          isValidId(stationId) &&
+          exists(/databases/$(database)/documents/sessions/$(sessionId)) &&
+          incoming().keys().hasAll(['pingAt']) &&
+          incoming().keys().hasOnly(['pingAt']) &&
+          incoming().pingAt == request.time;
+        allow delete: if false;
+      }
+
+      // Public leaderboard path strictly locked down for participant privacy
+      match /leaderboard/{teamId} {
+        allow read, write: if false;
+      }
+
+      match /teams/{teamDocKey} {
+        allow get: if isValidSessionCode(sessionId) && isValidSecretKey(teamDocKey) && exists(/databases/$(database)/documents/sessions/$(sessionId));
+        allow list: if false;
+
+        allow create: if isValidSessionCode(sessionId) &&
+          isValidSecretKey(teamDocKey) &&
+          isValidTeamState(incoming()) &&
+          incoming().sessionId == sessionId &&
+          incoming().updatedAt == request.time &&
+          isAtomicAdminSessionBump(sessionId);
+
+        allow update: if isValidSessionCode(sessionId) &&
+          isValidSecretKey(teamDocKey) &&
+          isValidTeamState(incoming()) &&
+          incoming().sessionId == existing().sessionId &&
+          incoming().teamNumber == existing().teamNumber &&
+          incoming().updatedAt == request.time && (
+            // Admin: Rename, reset team, reset all, or release station (atomic with session bump)
+            (isAtomicAdminSessionBump(sessionId) &&
+              incoming().paragraph == existing().paragraph &&
+              incoming().totalChars == existing().totalChars &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'teamName', 'typedText', 'committedLength', 'correctChars', 'progressPct', 'errorCount',
+                'status', 'claimedStationId', 'teamStartedAt', 'startPausedOffsetMs', 'completionTimeMs',
+                'teamResetCount', 'updatedAt'
+              ])) ||
+            // Admin: Update common paragraph before team starts (must match parent session commonParagraph)
+            (isAtomicAdminSessionBump(sessionId) &&
+              existing().status == 'waiting' &&
+              existing().teamStartedAt == null &&
+              incoming().paragraph == getSessionAfter(sessionId).data.commonParagraph &&
+              incoming().totalChars == getSessionAfter(sessionId).data.commonTotalChars &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['paragraph', 'totalChars', 'updatedAt'])) ||
+            // Team: Claim station (requires hash-chain preimage, preserves state & paragraph)
+            ((existing().claimedStationId == null || existing().claimedStationId == incoming().claimedStationId) &&
+              incoming().claimedStationId != null &&
+              incoming().teamName == existing().teamName &&
+              incoming().paragraph == existing().paragraph &&
+              incoming().totalChars == existing().totalChars &&
+              incoming().teamResetCount == existing().teamResetCount &&
+              incoming().status == existing().status &&
+              incoming().teamStartedAt == existing().teamStartedAt &&
+              incoming().startPausedOffsetMs == existing().startPausedOffsetMs &&
+              incoming().completionTimeMs == existing().completionTimeMs &&
+              incoming().typedText == existing().typedText &&
+              incoming().correctChars == existing().correctChars &&
+              incoming().progressPct == existing().progressPct &&
+              incoming().errorCount == existing().errorCount &&
+              isValidChainAdvance() &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'claimedStationId', 'chainTip', 'chainStep', 'updatedAt'
+              ])) ||
+            // Team: Start own competition timer (waiting -> typing)
+            (existing().claimedStationId != null &&
+              incoming().claimedStationId == existing().claimedStationId &&
+              existing().status == 'waiting' &&
+              existing().teamStartedAt == null &&
+              incoming().status == 'typing' &&
+              incoming().teamStartedAt == request.time &&
+              incoming().startPausedOffsetMs == getSession(sessionId).data.totalPausedMs &&
+              incoming().teamName == existing().teamName &&
+              incoming().paragraph == existing().paragraph &&
+              incoming().totalChars == existing().totalChars &&
+              incoming().teamResetCount == existing().teamResetCount &&
+              incoming().completionTimeMs == null &&
+              getSession(sessionId).data.status in ['lobby', 'running'] &&
+              isValidChainAdvance() &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'status', 'teamStartedAt', 'startPausedOffsetMs', 'chainTip', 'chainStep', 'updatedAt'
+              ])) ||
+            // Team: Update own typing progress or complete (locked once completed, cannot self-reset)
+            (existing().claimedStationId != null &&
+              incoming().claimedStationId == existing().claimedStationId &&
+              existing().status in ['typing', 'correcting'] &&
+              existing().teamStartedAt != null &&
+              incoming().status in ['typing', 'correcting', 'completed'] &&
+              incoming().teamName == existing().teamName &&
+              incoming().paragraph == existing().paragraph &&
+              incoming().totalChars == existing().totalChars &&
+              incoming().teamResetCount == existing().teamResetCount &&
+              incoming().teamStartedAt == existing().teamStartedAt &&
+              incoming().startPausedOffsetMs == existing().startPausedOffsetMs &&
+              getSession(sessionId).data.status in ['lobby', 'running'] &&
+              isValidChainAdvance() &&
+              (incoming().status != 'completed' || (
+                incoming().typedText == existing().paragraph &&
+                incoming().correctChars == existing().totalChars &&
+                incoming().progressPct == 100 &&
+                incoming().errorCount == 0 &&
+                incoming().completionTimeMs != null &&
+                incoming().completionTimeMs <= (request.time.toMillis() - existing().teamStartedAt.toMillis() - (getSession(sessionId).data.totalPausedMs - existing().startPausedOffsetMs) + 5000) &&
+                ((request.time.toMillis() - existing().teamStartedAt.toMillis() - (getSession(sessionId).data.totalPausedMs - existing().startPausedOffsetMs)) <= 6000 ||
+                 incoming().completionTimeMs >= (request.time.toMillis() - existing().teamStartedAt.toMillis() - (getSession(sessionId).data.totalPausedMs - existing().startPausedOffsetMs) - 5000))
+              )) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'typedText', 'committedLength', 'correctChars', 'progressPct', 'errorCount',
+                'status', 'completionTimeMs', 'chainTip', 'chainStep', 'updatedAt'
+              ]))
+          );
+
+        allow delete: if false;
+      }
+    }
+  }
+}

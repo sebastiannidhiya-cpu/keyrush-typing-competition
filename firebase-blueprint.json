@@ -1,0 +1,293 @@
+{
+  "entities": {
+    "CompetitionSession": {
+      "title": "CompetitionSession",
+      "description": "Centralized state, common paragraph, shared clock, and rolling admin verification hash for a 6-team competition session.",
+      "type": "object",
+      "properties": {
+        "sessionCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 16,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "status": {
+          "type": "string",
+          "enum": ["lobby", "running", "paused", "completed"]
+        },
+        "commonParagraph": {
+          "type": "string",
+          "minLength": 100,
+          "maxLength": 5000
+        },
+        "commonTotalChars": {
+          "type": "number"
+        },
+        "startedAt": {
+          "type": ["string", "null"],
+          "format": "date-time"
+        },
+        "pausedAt": {
+          "type": ["string", "null"],
+          "format": "date-time"
+        },
+        "totalPausedMs": {
+          "type": "number"
+        },
+        "resetCount": {
+          "type": "number"
+        },
+        "adminSeq": {
+          "type": "number"
+        },
+        "adminKeyHash": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "adminProof": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "sessionCode",
+        "title",
+        "status",
+        "commonParagraph",
+        "commonTotalChars",
+        "startedAt",
+        "pausedAt",
+        "totalPausedMs",
+        "resetCount",
+        "adminSeq",
+        "adminKeyHash",
+        "adminProof",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ClockPing": {
+      "title": "ClockPing",
+      "description": "Server timestamp calibration document for synchronizing clocks across stations.",
+      "type": "object",
+      "properties": {
+        "pingAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["pingAt"]
+    },
+    "TeamState": {
+      "title": "TeamState",
+      "description": "Private team typing workspace keyed by an unguessable capability ID, holding isolated progress and hash-chain proof.",
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 16,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "teamNumber": {
+          "type": "number"
+        },
+        "teamName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "paragraph": {
+          "type": "string",
+          "minLength": 100,
+          "maxLength": 5000
+        },
+        "totalChars": {
+          "type": "number"
+        },
+        "typedText": {
+          "type": "string",
+          "maxLength": 6000
+        },
+        "committedLength": {
+          "type": "number"
+        },
+        "correctChars": {
+          "type": "number"
+        },
+        "progressPct": {
+          "type": "number"
+        },
+        "errorCount": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["waiting", "typing", "correcting", "completed"]
+        },
+        "claimedStationId": {
+          "type": ["string", "null"],
+          "maxLength": 128
+        },
+        "teamStartedAt": {
+          "type": ["string", "null"],
+          "format": "date-time"
+        },
+        "startPausedOffsetMs": {
+          "type": "number"
+        },
+        "completionTimeMs": {
+          "type": ["number", "null"]
+        },
+        "chainTip": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "chainStep": {
+          "type": "number"
+        },
+        "teamResetCount": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "sessionId",
+        "teamNumber",
+        "teamName",
+        "paragraph",
+        "totalChars",
+        "typedText",
+        "committedLength",
+        "correctChars",
+        "progressPct",
+        "errorCount",
+        "status",
+        "claimedStationId",
+        "teamStartedAt",
+        "startPausedOffsetMs",
+        "completionTimeMs",
+        "chainTip",
+        "chainStep",
+        "teamResetCount",
+        "updatedAt"
+      ]
+    },
+    "TeamCodeEntry": {
+      "title": "TeamCodeEntry",
+      "description": "One-time lookup entry mapping a team's unique access code to its private workspace capability.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 20,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 16,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "teamNumber": {
+          "type": "number"
+        },
+        "teamDocKey": {
+          "type": "string",
+          "minLength": 20,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9]+$"
+        },
+        "teamChainSeed": {
+          "type": "string",
+          "minLength": 20,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["code", "sessionId", "teamNumber", "teamDocKey", "teamChainSeed", "createdAt"]
+    },
+    "AdminWorkspaceSession": {
+      "title": "AdminWorkspaceSession",
+      "description": "Private administrator index entry storing the 6 team codes and capability keys for a session.",
+      "type": "object",
+      "properties": {
+        "adminIndexKey": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 16,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "teamCodes": {
+          "type": "array"
+        },
+        "teamDocKeys": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["adminIndexKey", "sessionId", "title", "teamCodes", "teamDocKeys", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/CompetitionSession" },
+      "description": "Competition session document containing shared common paragraph, timing, status, and rolling admin verification hash."
+    },
+    "/sessions/{sessionId}/clock/{stationId}": {
+      "schema": { "$ref": "#/entities/ClockPing" },
+      "description": "Server timestamp ping documents for clock calibration."
+    },
+    "/sessions/{sessionId}/teams/{teamDocKey}": {
+      "schema": { "$ref": "#/entities/TeamState" },
+      "description": "Private team workspace keyed by secret capability ID (readable only by the owning team and administrator)."
+    },
+    "/teamCodes/{code}": {
+      "schema": { "$ref": "#/entities/TeamCodeEntry" },
+      "description": "Secret lookup mapping a unique team access code to its session and private team workspace."
+    },
+    "/adminWorkspaces/{adminIndexKey}/sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/AdminWorkspaceSession" },
+      "description": "Administrator's private session index storing team codes and private team capability keys."
+    }
+  }
+}

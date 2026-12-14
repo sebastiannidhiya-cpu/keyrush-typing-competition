@@ -1,0 +1,6 @@
+{
+  "name": "RelayType — Team Typing Competition",
+  "description": "Real-time six-team, four-member rotating typing competition system with centralized leaderboard and strict accuracy verification.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
